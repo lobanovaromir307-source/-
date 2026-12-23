@@ -1,0 +1,860 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Точечный калькулятор</title>
+<meta name="claude:search" content="Калькулятор в точечном стиле с матричным экраном. Считает точно, поддерживает проценты, скобки, корень, степени и пи, хранит историю и имеет три темы. Dot-matrix calculator.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* layout: экран-матрица сверху, ряд функций, круглые клавиши 4×5 снизу */
+:root {
+  --bg: #0e0d0b; --panel: #151310; --key: #1d1a16; --key-fn: #2b261e;
+  --ink: #f6ecd9; --dim: #978c79; --accent: #ffb224; --on-accent: #1c1303;
+  --unlit: rgba(255, 225, 170, .065); --peg: rgba(255, 225, 170, .07); --glow: .7;
+  --mono: ui-monospace, "SF Mono", "Roboto Mono", Menlo, Consolas, monospace;
+  color-scheme: dark;
+}
+:root[data-skin="ice"] {
+  --bg: #090f15; --panel: #0e161f; --key: #14202b; --key-fn: #1f3040;
+  --ink: #e8f4ff; --dim: #7a90a6; --accent: #56c7ff; --on-accent: #03141f;
+  --unlit: rgba(190, 225, 255, .07); --peg: rgba(190, 225, 255, .07); --glow: .7;
+  color-scheme: dark;
+}
+:root[data-skin="paper"] {
+  --bg: #e6e6e0; --panel: #efefea; --key: #fbfbf8; --key-fn: #d3d3ca;
+  --ink: #191a1c; --dim: #5f605a; --accent: #2a45d6; --on-accent: #ffffff;
+  --unlit: rgba(20, 20, 30, .07); --peg: rgba(20, 20, 30, .09); --glow: 0;
+  color-scheme: light;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  background: var(--bg) radial-gradient(var(--peg) 1px, transparent 1.4px) 0 0 / 14px 14px;
+  color: var(--ink); font: 14px/1.35 var(--mono);
+  overflow: hidden; overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+}
+button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; touch-action: manipulation; }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg { fill: currentColor; display: block; flex: none; width: calc(var(--w) * var(--d)); height: calc(7 * var(--d)); }
+
+.app {
+  --gap: 12px;
+  --k: max(44px, min(calc((min(100vw, 440px) - 32px - 3 * var(--gap)) / 4), calc((100dvh - 302px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) / 5)));
+  height: 100%; max-width: 440px; margin: 0 auto;
+  padding: 8px 16px 14px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  display: flex; flex-direction: column; gap: 10px;
+}
+header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tool { min-width: 40px; height: 40px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: var(--dim); --d: 2.6px; }
+.tool:active { color: var(--accent); }
+#install { padding: 0 14px; gap: 8px; color: var(--on-accent); background: var(--accent); --d: 2px; }
+
+#screen {
+  flex: 1 1 0; min-height: 110px; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px;
+  background: var(--panel); border-radius: 22px; padding: 10px 12px; cursor: copy; touch-action: pan-y;
+}
+canvas { display: block; width: 100%; }
+#sub { height: 30px; flex: none; }
+#main { height: 112px; flex: 0 1 112px; min-height: 64px; }
+
+.fns { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; }
+.pad { display: grid; grid-template-columns: repeat(4, 1fr); gap: var(--gap) var(--gap); justify-items: center; }
+.key {
+  position: relative; overflow: hidden; isolation: isolate;
+  display: flex; align-items: center; justify-content: center;
+  width: var(--k); height: var(--k); border-radius: 50%;
+  background: var(--key); --d: calc(var(--k) / 18);
+  transition: transform .12s ease;
+}
+.key::after {
+  content: ""; position: absolute; inset: 0; z-index: -1; opacity: 0;
+  background: radial-gradient(var(--accent) 1.4px, transparent 1.9px) 50% 50% / 8px 8px;
+}
+.key.hit::after { animation: dots .42s ease-out; }
+@keyframes dots { from { opacity: .75; clip-path: circle(12% at 50% 50%); } to { opacity: 0; clip-path: circle(75% at 50% 50%); } }
+.key:active { transform: scale(.93); }
+.key.fn { background: var(--key-fn); }
+.key.op { background: var(--key-fn); color: var(--accent); }
+.key.eq { background: var(--accent); color: var(--on-accent); }
+.key.eq::after { background-image: radial-gradient(var(--on-accent) 1.4px, transparent 1.9px); }
+.fns .key { width: 100%; height: 38px; border-radius: 19px; background: transparent; box-shadow: inset 0 0 0 1px var(--key-fn); color: var(--accent); --d: 2.8px; }
+
+#toast {
+  position: fixed; left: 50%; top: calc(env(safe-area-inset-top, 0px) + 12px); z-index: 20;
+  transform: translate(-50%, -8px); opacity: 0; pointer-events: none;
+  max-width: calc(100% - 32px); padding: 9px 16px; border-radius: 20px;
+  background: var(--ink); color: var(--bg); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: opacity .18s, transform .18s;
+}
+#toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+#sheet { position: fixed; inset: 0; z-index: 15; background: rgba(0, 0, 0, .55); display: flex; align-items: flex-end; justify-content: center; }
+.drawer {
+  width: 100%; max-width: 440px; max-height: 78%; display: flex; flex-direction: column; gap: 8px;
+  background: var(--panel); border-radius: 26px 26px 0 0; padding: 14px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  animation: up .22s ease-out;
+}
+@keyframes up { from { transform: translateY(30px); opacity: 0; } }
+.drawer h2 { font-size: 13px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+.row { display: flex; justify-content: space-between; align-items: center; }
+#shut { --d: 2.6px; }
+#list { overflow-y: auto; min-height: 0; display: flex; flex-direction: column; }
+.entry { flex: none; text-align: right; padding: 10px 4px; border-bottom: 2px dotted var(--key-fn); overflow-wrap: anywhere; }
+.entry span { display: block; color: var(--dim); font-size: 13px; }
+.entry strong { font-size: 20px; font-weight: 500; font-variant-numeric: tabular-nums; }
+#empty { padding: 28px 8px; text-align: center; color: var(--dim); }
+#wipe { padding: 12px; color: var(--accent); }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+
+@media (orientation: landscape) and (max-height: 540px) {
+  .app {
+    --gap: 8px;
+    --k: calc((100dvh - 24px - 4 * var(--gap)) / 5);
+    max-width: 900px; display: grid; gap: 6px 16px; padding-block: 8px;
+    grid-template-columns: minmax(0, 1fr) calc(4 * var(--k) + 3 * var(--gap));
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+  header { grid-column: 1; grid-row: 1; }
+  #screen { grid-column: 1; grid-row: 2; min-height: 0; }
+  .fns { grid-column: 1; grid-row: 3; }
+  .pad { grid-column: 2; grid-row: 1 / 4; align-content: center; }
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::after { animation: none !important; transition: none !important; }
+}
+
+</style>
+<div class="app">
+  <header>
+    <button class="tool" id="hist" aria-label="История" data-glyph="◷"></button>
+    <button class="tool" id="install" hidden><span data-glyph="↓"></span>Установить</button>
+    <button class="tool" id="theme" aria-label="Сменить тему" data-glyph="◐"></button>
+  </header>
+
+  <section id="screen" aria-label="Экран: нажмите, чтобы скопировать, смахните, чтобы стереть">
+    <canvas id="sub" aria-hidden="true"></canvas>
+    <canvas id="main" aria-hidden="true"></canvas>
+    <output class="sr" id="say" aria-live="polite">0</output>
+  </section>
+
+  <div class="fns">
+    <button class="key" data-act="open" aria-label="Открыть скобку" data-glyph="("></button>
+    <button class="key" data-act="close" aria-label="Закрыть скобку" data-glyph=")"></button>
+    <button class="key" data-act="sqrt" aria-label="Квадратный корень" data-glyph="√"></button>
+    <button class="key" data-act="op" data-arg="^" aria-label="Степень" data-glyph="ʸ"></button>
+    <button class="key" data-act="pi" aria-label="Число пи" data-glyph="π"></button>
+  </div>
+
+  <div class="pad">
+    <button class="key fn" id="clear" data-act="clear" aria-label="Очистить всё" data-glyph="AC"></button>
+    <button class="key fn" data-act="sign" aria-label="Сменить знак" data-glyph="±"></button>
+    <button class="key fn" data-act="percent" aria-label="Процент" data-glyph="%"></button>
+    <button class="key op" data-act="op" data-arg="÷" aria-label="Разделить" data-glyph="÷"></button>
+
+    <button class="key" data-act="digit" data-arg="7" aria-label="7" data-glyph="7"></button>
+    <button class="key" data-act="digit" data-arg="8" aria-label="8" data-glyph="8"></button>
+    <button class="key" data-act="digit" data-arg="9" aria-label="9" data-glyph="9"></button>
+    <button class="key op" data-act="op" data-arg="×" aria-label="Умножить" data-glyph="×"></button>
+
+    <button class="key" data-act="digit" data-arg="4" aria-label="4" data-glyph="4"></button>
+    <button class="key" data-act="digit" data-arg="5" aria-label="5" data-glyph="5"></button>
+    <button class="key" data-act="digit" data-arg="6" aria-label="6" data-glyph="6"></button>
+    <button class="key op" data-act="op" data-arg="−" aria-label="Вычесть" data-glyph="−"></button>
+
+    <button class="key" data-act="digit" data-arg="1" aria-label="1" data-glyph="1"></button>
+    <button class="key" data-act="digit" data-arg="2" aria-label="2" data-glyph="2"></button>
+    <button class="key" data-act="digit" data-arg="3" aria-label="3" data-glyph="3"></button>
+    <button class="key op" data-act="op" data-arg="+" aria-label="Прибавить" data-glyph="+"></button>
+
+    <button class="key" data-act="back" aria-label="Стереть символ" data-glyph="⌫"></button>
+    <button class="key" data-act="digit" data-arg="0" aria-label="0" data-glyph="0"></button>
+    <button class="key" data-act="dot" aria-label="Запятая" data-glyph=","></button>
+    <button class="key eq" data-act="equals" aria-label="Равно" data-glyph="="></button>
+  </div>
+</div>
+
+<div id="sheet" hidden>
+  <div class="drawer" role="dialog" aria-label="История">
+    <div class="row"><h2>История</h2><button class="tool" id="shut" aria-label="Закрыть" data-glyph="×"></button></div>
+    <div id="list"></div>
+    <p id="empty">Здесь появятся ваши вычисления.<br>Посчитайте что-нибудь и нажмите «=».</p>
+    <button id="wipe">Очистить историю</button>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script>
+/* Точная арифметика на дробях BigInt: 0,1 + 0,2 = 0,3 и 1 ÷ 3 × 3 = 1 */
+const Engine = (() => {
+  const LIMIT_BITS = 40000;
+  const fail = code => { const e = new Error(code); e.calc = code; throw e; };
+  const abs = a => a < 0n ? -a : a;
+  const gcd = (a, b) => { a = abs(a); b = abs(b); while (b) [a, b] = [b, a % b]; return a; };
+  const bits = a => abs(a).toString(2).length;
+
+  // p: 0 = точное значение, иначе число надёжных знаков приближённого
+  function R(n, d = 1n, p = 0) {
+    if (d === 0n) fail('div0');
+    if (d < 0n) { n = -n; d = -d; }
+    const g = gcd(n, d) || 1n;
+    n /= g; d /= g;
+    if (bits(n) > LIMIT_BITS || bits(d) > LIMIT_BITS) fail('big');
+    return { n, d, p };
+  }
+  const prec = (a, b) => a.p && b.p ? Math.min(a.p, b.p) : a.p || b.p;
+
+  function add(a, b) {
+    const p = prec(a, b);
+    const r = R(a.n * b.d + b.n * a.d, a.d * b.d, p);
+    // гасим «хвост» приближения: √2 × √2 − 2 должно давать ноль
+    if (p && r.n !== 0n) {
+      const k = 10n ** BigInt(p);
+      const small = x => abs(r.n) * x.d * k < abs(x.n) * r.d;
+      if (small(a) || small(b)) return R(0n);
+    }
+    return r;
+  }
+  const neg = a => ({ n: -a.n, d: a.d, p: a.p });
+  const sub = (a, b) => add(a, neg(b));
+  const mul = (a, b) => R(a.n * b.n, a.d * b.d, prec(a, b));
+  const div = (a, b) => { if (b.n === 0n) fail('div0'); return R(a.n * b.d, a.d * b.n, prec(a, b)); };
+
+  function isqrt(n) {
+    if (n < 2n) return n;
+    let x = 1n << BigInt((bits(n) + 1) >> 1);
+    for (;;) { const y = (x + n / x) >> 1n; if (y >= x) return x; x = y; }
+  }
+  function sqrt(a) {
+    if (a.n < 0n) fail('root');
+    const s = 10n ** 32n;
+    const v = a.n * a.d * s * s;
+    const r = isqrt(v);
+    const exact = r * r === v;
+    return R(r, a.d * s, exact ? a.p : (a.p ? Math.min(a.p, 28) : 28));
+  }
+
+  function toNumber(a) { return Number(format(a, 17).raw); }
+
+  function fromString(s, p = 0) {
+    const m = /^(-?)(\d*)(?:\.(\d*))?(?:e([+-]?\d+))?$/.exec(s);
+    if (!m) fail('syntax');
+    const [, sign, int, frac = '', exp = '0'] = m;
+    let n = BigInt((int || '0') + frac);
+    const shift = Number(exp) - frac.length;
+    if (sign) n = -n;
+    return shift >= 0 ? R(n * 10n ** BigInt(shift), 1n, p) : R(n, 10n ** BigInt(-shift), p);
+  }
+
+  function pow(a, b) {
+    if (b.d === 1n) {
+      const e = b.n;
+      if (e === 0n) return R(1n);
+      if (a.n === 0n) { if (e < 0n) fail('div0'); return R(0n); }
+      const m = abs(e);
+      if (a.d === 1n && abs(a.n) === 1n) return R(a.n < 0n && (m & 1n) ? -1n : 1n, 1n, a.p);
+      if (m > 100000n || Math.max(bits(a.n), bits(a.d)) * Number(m) > LIMIT_BITS) fail('big');
+      const n = a.n ** m, d = a.d ** m;
+      return e < 0n ? R(d, n, a.p) : R(n, d, a.p);
+    }
+    if (b.n === 1n && b.d === 2n) return sqrt(a);
+    if (a.n < 0n) fail('root');
+    const x = Math.pow(toNumber(a), toNumber(b));
+    if (!Number.isFinite(x)) fail('big');
+    return fromString(x.toPrecision(15), 13);
+  }
+
+  const PI = () => R(314159265358979323846264338327950288n, 10n ** 35n, 28);
+
+  /* tokens: {t:'num',s} {t:'val',v} {t:'pi'} {t:'op',o} {t:'neg'} {t:'pct'} {t:'sqrt'} {t:'('} {t:')'} */
+  function evaluate(tokens) {
+    let i = 0, depth = 0;
+    const peek = () => tokens[i];
+    const isOp = (...o) => peek() && peek().t === 'op' && o.includes(peek().o);
+    const guard = () => { if (++depth > 200) fail('big'); };
+
+    function expr() {
+      let v = term().v;
+      while (isOp('+', '−')) {
+        const o = tokens[i++].o;
+        const r = term();
+        const rv = r.pct ? mul(v, r.v) : r.v;   // 200 + 10% = 220
+        v = o === '+' ? add(v, rv) : sub(v, rv);
+      }
+      return v;
+    }
+    function term() {
+      let f = unary();
+      while (isOp('×', '÷')) {
+        const o = tokens[i++].o;
+        const g = unary();
+        f = { v: o === '×' ? mul(f.v, g.v) : div(f.v, g.v), pct: false };
+      }
+      return f;
+    }
+    function unary() {
+      if (peek() && peek().t === 'neg') { i++; guard(); const f = unary(); return { v: neg(f.v), pct: f.pct }; }
+      return power();
+    }
+    function power() {
+      const f = postfix();
+      if (isOp('^')) { i++; guard(); return { v: pow(f.v, unary().v), pct: false }; }
+      return f;
+    }
+    function postfix() {
+      let v = primary(), pct = false;
+      while (peek() && peek().t === 'pct') { i++; v = div(v, R(100n)); pct = true; }
+      return { v, pct };
+    }
+    function primary() {
+      const k = tokens[i++];
+      if (!k) fail('syntax');
+      if (k.t === 'num') return fromString(k.s);
+      if (k.t === 'val') return k.v;
+      if (k.t === 'pi') return PI();
+      if (k.t === 'sqrt') { guard(); return sqrt(primary()); }
+      if (k.t === 'neg') { guard(); return neg(primary()); }
+      if (k.t === '(') {
+        guard();
+        const v = expr();
+        if (!peek() || peek().t !== ')') fail('syntax');
+        i++;
+        return v;
+      }
+      fail('syntax');
+    }
+
+    const v = expr();
+    if (i !== tokens.length) fail('syntax');
+    return v;
+  }
+
+  /* Дробь → строка. raw: для разбора, text: для экрана (запятая, пробелы) */
+  function format(a, sig) {
+    if (a.n === 0n) return { raw: '0', text: '0', approx: false };
+    const negative = a.n < 0n, n = abs(a.n), d = a.d;
+    let e = n.toString().length - d.toString().length;
+    const ge = k => k >= 0 ? n >= d * 10n ** BigInt(k) : n * 10n ** BigInt(-k) >= d;
+    if (!ge(e)) e--;
+    // у крупных дробей оставляем копейки, не уходя в экспоненту
+    const P = sig || (d === 1n ? 15 : a.p === 13 ? 12 : Math.max(12, Math.min(15, e + 3)));
+    const scaled = places => {
+      const k = places - 1 - e;
+      const num = k >= 0 ? n * 10n ** BigInt(k) : n;
+      const den = k >= 0 ? d : d * 10n ** BigInt(-k);
+      return { q: (2n * num + den) / (2n * den), exact: num % den === 0n };
+    };
+    const sci = e >= 15 || e < -6;
+    const places = sci && !sig ? 9 : P;
+    let { q, exact } = scaled(places);
+    let s = q.toString();
+    if (s.length > places) { e++; s = s.slice(0, places); }
+    s = s.replace(/0+$/, '') || '0';
+    let body;
+    if (sci || e >= places) {
+      body = s[0] + (s.length > 1 ? '.' + s.slice(1) : '') + 'e' + e;
+    } else if (e >= 0) {
+      const int = s.slice(0, e + 1).padEnd(e + 1, '0'), frac = s.slice(e + 1);
+      body = int + (frac ? '.' + frac : '');
+    } else {
+      body = '0.' + '0'.repeat(-e - 1) + s;
+    }
+    const raw = (negative ? '-' : '') + body;
+    return { raw, text: pretty(raw), approx: !exact || a.p > 0 };
+  }
+
+  function pretty(raw) {
+    const m = /^(-?)(\d*)(\.\d*)?(e.*)?$/.exec(raw);
+    if (!m) return raw;
+    const [, sign, int, frac = '', exp = ''] = m;
+    const grouped = int.length > 3 ? int.replace(/\B(?=(\d{3})+(?!\d))/g, ' ') : int;
+    return (sign ? '−' : '') + grouped + frac.replace('.', ',') + exp.replace('-', '−');
+  }
+
+  return { evaluate, format, pretty, fromString };
+})();
+if (typeof module !== 'undefined') module.exports = Engine;
+
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const store = {
+  get(k, d) { try { const v = localStorage.getItem('dotcalc.' + k); return v === null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('dotcalc.' + k, JSON.stringify(v)); } catch {} }
+};
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ── Точечный шрифт 5×7 ───────────────────────────── */
+const F = {};
+const def = (ch, rows) => F[ch] = rows.split('/');
+def('0', '.###./#...#/#...#/#...#/#...#/#...#/.###.');
+def('1', '..#../.##../..#../..#../..#../..#../.###.');
+def('2', '.###./#...#/....#/...#./..#../.#.../#####');
+def('3', '.###./#...#/....#/..##./....#/#...#/.###.');
+def('4', '...#./..##./.#.#./#..#./#####/...#./...#.');
+def('5', '#####/#..../####./....#/....#/#...#/.###.');
+def('6', '..##./.#.../#..../####./#...#/#...#/.###.');
+def('7', '#####/....#/...#./..#../.#.../.#.../.#...');
+def('8', '.###./#...#/#...#/.###./#...#/#...#/.###.');
+def('9', '.###./#...#/#...#/.####/....#/...#./.##..');
+def(',', '.../.../.../.../.##/.##/#..');
+def('ʸ', '......#.#/......#.#/#...#..#./.#.#..#../..#....../.#.#...../#...#....');
+def(' ', './././././././.');
+def('+', '...../..#../..#../#####/..#../..#../.....');
+def('−', '...../...../...../#####/...../...../.....');
+def('×', '...../#...#/.#.#./..#../.#.#./#...#/.....');
+def('÷', '...../..#../...../#####/...../..#../.....');
+def('=', '...../...../#####/...../#####/...../.....');
+def('%', '##.../##..#/...#./..#../.#.../#..##/...##');
+def('(', '..#/.#./.#./.#./.#./.#./..#');
+def(')', '#../.#./.#./.#./.#./.#./#..');
+def('√', '....###/....#../....#../...#.../#..#.../.#.#.../..#....');
+def('^', '..#../.#.#./#...#/...../...../...../.....');
+def('π', '...../...../#####/.#.#./.#.#./.#.#./.#..#');
+def('e', '...../...../.###./#...#/#####/#..../.###.');
+def('±', '..#../..#../#####/..#../..#../...../#####');
+def('A', '.###./#...#/#...#/#####/#...#/#...#/#...#');
+def('C', '.###./#...#/#..../#..../#..../#...#/.###.');
+def('⌫', '...######/..#.....#/.#..#.#.#/#....#..#/.#..#.#.#/..#.....#/...######');
+def('◷', '..###../.#...#./#..#..#/#..##.#/#.....#/.#...#./..###..');
+def('◐', '..###../.#..##./#...###/#...###/#...###/.#..##./..###..');
+def('↓', '..#../..#../..#../#.#.#/.###./..#../#####');
+def('А', F['A'].join('/'));
+def('Б', '#####/#..../#..../####./#...#/#...#/####.');
+def('Г', '#####/#..../#..../#..../#..../#..../#....');
+def('Е', '#####/#..../#..../####./#..../#..../#####');
+def('З', F['3'].join('/'));
+def('И', '#...#/#...#/#..##/#.#.#/##..#/#...#/#...#');
+def('К', '#...#/#..#./#.#../##.../#.#../#..#./#...#');
+def('Л', '..###/.#..#/.#..#/.#..#/.#..#/.#..#/#...#');
+def('М', '#...#/##.##/#.#.#/#.#.#/#...#/#...#/#...#');
+def('Н', '#...#/#...#/#...#/#####/#...#/#...#/#...#');
+def('О', F['0'].join('/'));
+def('Р', '####./#...#/#...#/####./#..../#..../#....');
+def('С', F['C'].join('/'));
+def('Т', '#####/..#../..#../..#../..#../..#../..#..');
+def('Ш', '#.#.#/#.#.#/#.#.#/#.#.#/#.#.#/#.#.#/#####');
+def('Ь', '#..../#..../#..../####./#...#/#...#/####.');
+def('Я', '.####/#...#/#...#/.####/..#.#/.#..#/#...#');
+
+const widthOf = text => [...text].reduce((w, c) => w + (F[c] ? F[c][0].length + 1 : 0), -1);
+const ACCENTED = new Set(['+', '−', '×', '÷', '^', '√', '=', '%']);
+
+function glyphSVG(text) {
+  let x = 0, dots = '';
+  for (const c of text) {
+    const g = F[c];
+    g.forEach((row, y) => [...row].forEach((p, i) => {
+      if (p === '#') dots += `<circle cx="${x + i + .5}" cy="${y + .5}" r=".46"/>`;
+    }));
+    x += g[0].length + 1;
+  }
+  return `<svg viewBox="0 0 ${x - 1} 7" style="--w:${x - 1}" aria-hidden="true">${dots}</svg>`;
+}
+document.querySelectorAll('[data-glyph]').forEach(el => el.innerHTML = glyphSVG(el.dataset.glyph));
+
+/* ── Точечный экран на canvas ─────────────────────── */
+let paint = {};
+function readPaint() {
+  const s = getComputedStyle(document.documentElement);
+  const v = n => s.getPropertyValue(n).trim();
+  paint = { ink: v('--ink'), accent: v('--accent'), dim: v('--dim'), unlit: v('--unlit'), glow: Number(v('--glow')) };
+}
+const sprites = new Map();
+function sprite(color, pitch) {
+  const key = color + '|' + pitch.toFixed(1) + '|' + paint.glow;
+  let c = sprites.get(key);
+  if (c) return c;
+  if (sprites.size > 120) sprites.clear();
+  const dpr = devicePixelRatio || 1, size = pitch * 2.6;
+  c = document.createElement('canvas');
+  c.width = c.height = Math.ceil(size * dpr);
+  const g = c.getContext('2d');
+  g.scale(dpr, dpr);
+  g.fillStyle = color;
+  if (paint.glow) { g.shadowColor = color; g.shadowBlur = pitch * paint.glow * dpr; }
+  g.beginPath(); g.arc(size / 2, size / 2, pitch * .4, 0, 7); g.fill();
+  if (paint.glow) g.fill();
+  c.size = size;
+  sprites.set(key, c);
+  return c;
+}
+
+class Matrix {
+  constructor(canvas, opts) {
+    this.cv = canvas; this.g = canvas.getContext('2d');
+    this.opts = opts;                 // {min, max, rows, unlit}
+    this.cells = new Map(); this.text = ''; this.pitch = 0; this.raf = 0;
+    new ResizeObserver(() => this.resize()).observe(canvas);
+  }
+  resize() {
+    const r = this.cv.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+    if (!r.width || !r.height) return;
+    this.w = r.width; this.h = r.height;
+    this.cv.width = Math.round(r.width * dpr); this.cv.height = Math.round(r.height * dpr);
+    this.g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.pitch = 0;
+    this.set(this.text, this.color, false);
+  }
+  set(text, color, sweep, whole = this.whole) {
+    this.text = text; this.color = color; this.whole = whole;
+    if (!this.w) return;
+    const { min, max, rows } = this.opts;
+    const cols = Math.max(widthOf(text), 1) + 2;
+    const fit = Math.min(this.w / cols, this.h / rows, max);
+    this.target = whole ? fit : Math.max(fit, min);   // итог виден целиком
+    if (!this.pitch || calm.matches) this.pitch = this.target;
+
+    const next = new Map();
+    let right = 1;                                  // колонка от правого края
+    const chars = [...text];
+    for (let k = chars.length - 1; k >= 0; k--) {
+      const c = chars[k], glyph = F[c];
+      if (!glyph) continue;
+      const gw = glyph[0].length;
+      const col = color || (ACCENTED.has(c) ? 'accent' : 'ink');
+      for (let y = 0; y < 7; y++)
+        for (let i = 0; i < gw; i++)
+          if (glyph[y][i] === '#') next.set((right + gw - 1 - i) + ',' + y, col);
+      right += gw + 1;
+      if (right > this.w / this.target + 2) break;  // длинное выражение: виден конец
+    }
+    const now = performance.now();
+    for (const [key, cell] of this.cells) if (!next.has(key)) cell.to = 0;
+    for (const [key, col] of next) {
+      let cell = this.cells.get(key);
+      if (!cell) this.cells.set(key, cell = { b: 0, at: 0 });
+      cell.to = 1; cell.col = col;
+      if (sweep && !calm.matches) {
+        const [x, y] = key.split(',').map(Number);
+        cell.b = 0; cell.at = now + x * 7 + y * 12;
+      }
+    }
+    this.kick();
+  }
+  kick() { if (!this.raf) this.raf = requestAnimationFrame(t => this.frame(t)); }
+  frame(now) {
+    this.raf = 0;
+    const g = this.g, { w, h } = this;
+    let busy = false;
+    if (Math.abs(this.target - this.pitch) > .05) { this.pitch += (this.target - this.pitch) * .28; busy = true; }
+    else this.pitch = this.target;
+    const p = this.pitch, top = (h - 7 * p) / 2;
+    const at = (cx, y) => [w - (cx + .5) * p, top + (y + .5) * p];
+    g.clearRect(0, 0, w, h);
+    if (this.opts.unlit) {
+      g.fillStyle = paint.unlit;
+      g.beginPath();
+      const up = Math.floor(top / p), cols = Math.floor(w / p);
+      for (let y = -up; y < 7 + up; y++)
+        for (let x = 0; x < cols; x++) {
+          const [px, py] = at(x, y);
+          g.moveTo(px + p * .4, py); g.arc(px, py, p * .4, 0, 7);
+        }
+      g.fill();
+    }
+    for (const [key, cell] of this.cells) {
+      if (cell.at > now) { busy = true; continue; }
+      cell.b = calm.matches ? cell.to : cell.b + (cell.to - cell.b) * (cell.to ? .38 : .22);
+      if (Math.abs(cell.to - cell.b) > .02) busy = true; else cell.b = cell.to;
+      if (!cell.b) { if (!cell.to) this.cells.delete(key); continue; }
+      const [x, y] = key.split(',').map(Number);
+      const [px, py] = at(x, y);
+      if (px < -p) continue;
+      const s = sprite(paint[cell.col], this.target);
+      const size = s.size * p / this.target;
+      g.globalAlpha = cell.b;
+      g.drawImage(s, px - size / 2, py - size / 2, size, size);
+    }
+    g.globalAlpha = 1;
+    if (busy) this.kick();
+  }
+}
+
+const main = new Matrix($('main'), { min: 3.6, max: 11, rows: 9, unlit: true });
+const sub = new Matrix($('sub'), { min: 2.4, max: 3.4, rows: 8, unlit: false });
+
+/* ── Состояние калькулятора ───────────────────────── */
+let tokens = [], done = null, error = null;
+let history = store.get('history', []);
+
+const last = () => tokens[tokens.length - 1];
+const isValue = k => !!k && ['num', 'val', 'pi', 'pct', ')'].includes(k.t);
+const openCount = () => tokens.reduce((n, k) => n + (k.t === '(' ? 1 : k.t === ')' ? -1 : 0), 0);
+const show = k => {
+  switch (k.t) {
+    case 'num': return Engine.pretty(k.s);
+    case 'val': return Engine.format(k.v).text;
+    case 'op': return k.o;
+    case 'neg': return '−';
+    case 'pct': return '%';
+    case 'pi': return 'π';
+    case 'sqrt': return '√';
+    default: return k.t;
+  }
+};
+const exprText = list => list.map(show).join('');
+const closed = list => {
+  const t = list.slice();
+  while (t.length && ['op', 'neg', 'sqrt', '('].includes(t[t.length - 1].t)) t.pop();
+  let n = t.reduce((a, k) => a + (k.t === '(' ? 1 : k.t === ')' ? -1 : 0), 0);
+  while (n-- > 0) t.push({ t: ')' });
+  return t;
+};
+
+const MESSAGES = { div0: 'НА 0 НЕЛЬЗЯ', big: 'СЛИШКОМ МНОГО', root: 'НЕТ КОРНЯ', syntax: 'ОШИБКА' };
+
+function render(sweep) {
+  let top = '', bottom = '';
+  if (error) {
+    top = MESSAGES[error]; bottom = exprText(tokens);
+    main.set(top, 'accent', sweep, true);
+  } else if (done) {
+    top = done.text; bottom = done.expr + '=';
+    main.set(top, null, sweep, true);
+  } else {
+    top = exprText(tokens) || '0';
+    main.set(top, null, sweep, false);
+    if (tokens.some(k => ['op', 'pct', 'sqrt', 'pi'].includes(k.t))) {
+      const t = closed(tokens);
+      try { if (t.length) bottom = '=' + Engine.format(Engine.evaluate(t)).text; } catch {}
+    }
+  }
+  sub.set(bottom, 'dim', false);
+  $('say').textContent = (bottom ? bottom + ' ' : '') + top;
+  const clear = $('clear'), one = !done && !error && ['num', 'val'].includes(last()?.t);
+  clear.innerHTML = glyphSVG(one ? 'C' : 'AC');
+  clear.setAttribute('aria-label', one ? 'Стереть число' : 'Очистить всё');
+}
+
+/* после «=» следующая клавиша либо продолжает результат, либо начинает заново */
+function settle(keepResult) {
+  if (error) { if (!keepResult) tokens = []; error = null; }
+  else if (done) { tokens = keepResult ? [{ t: 'val', v: done.value }] : []; done = null; }
+}
+const push = (...k) => { if (tokens.length + k.length <= 120) tokens.push(...k); };
+const times = () => { if (isValue(last())) push({ t: 'op', o: '×' }); };
+
+const actions = {
+  digit(d) {
+    settle(false);
+    const k = last();
+    if (k && k.t === 'num') {
+      if (k.s === '0') k.s = d;
+      else if (k.s.replace('.', '').length < 18) k.s += d;
+    } else { times(); push({ t: 'num', s: d }); }
+  },
+  dot() {
+    settle(false);
+    const k = last();
+    if (k && k.t === 'num') { if (!k.s.includes('.')) k.s += '.'; }
+    else { times(); push({ t: 'num', s: '0.' }); }
+  },
+  op(o) {
+    settle(true);
+    let k = last();
+    const unaryOk = o === '−';
+    if (!k || k.t === '(' || k.t === 'sqrt') { if (unaryOk) push({ t: 'neg' }); return; }
+    if (unaryOk && k.t === 'op' && ['×', '÷', '^'].includes(k.o)) return push({ t: 'neg' });
+    if (k.t === 'neg') {
+      tokens.pop(); k = last();
+      if (!k || k.t !== 'op') return;
+    }
+    if (k.t === 'op') k.o = o; else push({ t: 'op', o });
+  },
+  percent() { if (error) return; settle(true); if (isValue(last())) push({ t: 'pct' }); },
+  open() { settle(false); times(); push({ t: '(' }); },
+  close() { if (error || done) return; if (openCount() > 0 && isValue(last())) push({ t: ')' }); },
+  sqrt() {
+    if (done) { const v = done.value; done = null; tokens = [{ t: 'sqrt' }, { t: 'val', v }]; return actions.equals(); }
+    settle(false); times(); push({ t: 'sqrt' });
+  },
+  pi() { settle(false); times(); push({ t: 'pi' }); },
+  sign() {
+    settle(true);
+    if (!tokens.length) return push({ t: 'neg' });
+    let start = tokens.length - 1;
+    if (last().t === 'neg') return tokens.pop();
+    if (!isValue(last())) return push({ t: 'neg' });
+    while (start > 0 && tokens[start].t === 'pct') start--;
+    if (tokens[start].t === ')') {
+      for (let n = 0; start >= 0; start--) {
+        n += tokens[start].t === ')' ? 1 : tokens[start].t === '(' ? -1 : 0;
+        if (!n) break;
+      }
+    }
+    while (start > 0 && tokens[start - 1].t === 'sqrt') start--;
+    const prev = tokens[start - 1];
+    const k = tokens[start];
+    if (k.t === 'val' && prev?.t !== 'neg') return tokens[start] = { t: 'val', v: { ...k.v, n: -k.v.n } };
+    if (prev && prev.t === 'neg') tokens.splice(start - 1, 1);
+    else if (prev && prev.t === 'op' && prev.o === '+') prev.o = '−';
+    else if (prev && prev.t === 'op' && prev.o === '−') prev.o = '+';
+    else tokens.splice(start, 0, { t: 'neg' });
+  },
+  back() {
+    if (error) { error = null; }
+    else if (done) { settle(true); }
+    const k = last();
+    if (!k) return;
+    if (k.t === 'val') {
+      const raw = Engine.format(k.v).raw;
+      tokens.pop();
+      if (!raw.includes('e')) {
+        if (raw[0] === '-') push({ t: 'neg' });
+        const s = raw.replace('-', '').slice(0, -1);
+        if (s) push({ t: 'num', s });
+      }
+    } else if (k.t === 'num' && k.s.length > 1) k.s = k.s.slice(0, -1);
+    else tokens.pop();
+  },
+  clear() {
+    if (!done && !error && tokens.length) {
+      const k = tokens.pop();
+      if (k.t !== 'num' && k.t !== 'val') tokens = [];
+    } else { tokens = []; done = null; error = null; }
+  },
+  allClear() { tokens = []; done = null; error = null; },
+  equals() {
+    if (done || error || !tokens.length) return;
+    const t = closed(tokens);
+    if (!t.length) return;
+    try {
+      const value = Engine.evaluate(t);
+      const f = Engine.format(value);
+      done = { value, text: f.text, expr: exprText(t) };
+      history.unshift({ e: done.expr, r: f.text, n: String(value.n), d: String(value.d), p: value.p });
+      history = history.filter(h => h.n.length + h.d.length < 2000).slice(0, 50);
+      store.set('history', history);
+    } catch (err) { error = err.calc || 'big'; }
+    return true;
+  }
+};
+
+function act(name, arg) {
+  const sweep = actions[name](arg) === true;
+  render(sweep || (name === 'sqrt' && !!done));
+}
+
+/* ── Нажатия ──────────────────────────────────────── */
+const buzz = () => { try { if (navigator.userActivation?.hasBeenActive) navigator.vibrate?.(9); } catch {} };
+function flash(el) {
+  el.classList.remove('hit'); void el.offsetWidth; el.classList.add('hit');
+}
+let held = false, holdTimer = 0;
+document.querySelectorAll('[data-act]').forEach(btn => {
+  btn.addEventListener('pointerdown', e => {
+    if (e.button) return;
+    buzz(); flash(btn);
+    held = false;
+    if (btn.dataset.act === 'back' || btn.dataset.act === 'clear')
+      holdTimer = setTimeout(() => { held = true; buzz(); act('allClear'); }, 500);
+  });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach(n => btn.addEventListener(n, () => clearTimeout(holdTimer)));
+  btn.addEventListener('click', () => { if (held) { held = false; return; } act(btn.dataset.act, btn.dataset.arg); });
+});
+
+addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (!$('sheet').hidden) { if (e.key === 'Escape') closeSheet(); return; }
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('button') && e.detail === 0 && e.target.matches(':focus-visible')) return;
+  const map = { '+': ['op', '+'], '-': ['op', '−'], '*': ['op', '×'], '/': ['op', '÷'], '^': ['op', '^'],
+    '.': ['dot'], ',': ['dot'], '%': ['percent'], '(': ['open'], ')': ['close'],
+    Enter: ['equals'], '=': ['equals'], Backspace: ['back'], Escape: ['allClear'], Delete: ['allClear'] };
+  const cmd = /^\d$/.test(e.key) ? ['digit', e.key] : map[e.key];
+  if (!cmd) return;
+  e.preventDefault();
+  act(...cmd);
+  const btn = document.querySelector(`[data-act="${cmd[0]}"]${cmd[1] ? `[data-arg="${cmd[1]}"]` : ''}`);
+  if (btn) flash(btn);
+});
+
+/* ── Экран: тап копирует, свайп стирает ───────────── */
+let toastTimer = 0;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg; t.classList.add('on');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('on'), 1600);
+}
+let downX = null, downY = 0;
+$('screen').addEventListener('pointerdown', e => { downX = e.clientX; downY = e.clientY; });
+$('screen').addEventListener('pointerup', e => {
+  if (downX === null) return;
+  const dx = e.clientX - downX, dy = e.clientY - downY;
+  downX = null;
+  if (Math.abs(dx) > 34 && Math.abs(dx) > Math.abs(dy)) { buzz(); act('back'); }
+  else if (Math.abs(dx) < 8 && Math.abs(dy) < 8) copy();
+});
+function copy() {
+  if (error) return;
+  let value;
+  try { value = done ? done.value : Engine.evaluate(closed(tokens)); } catch { return; }
+  const text = Engine.format(value).raw.replace('.', ',');
+  const no = () => toast('Не удалось скопировать');
+  try { navigator.clipboard.writeText(text).then(() => toast('Скопировано: ' + text), no); } catch { no(); }
+}
+
+/* ── История ──────────────────────────────────────── */
+let armed = false;
+function drawHistory() {
+  const list = $('list');
+  list.textContent = '';
+  history.forEach(h => {
+    const b = document.createElement('button');
+    b.className = 'entry';
+    const e = document.createElement('span'), r = document.createElement('strong');
+    e.textContent = h.e; r.textContent = '= ' + h.r;
+    b.append(e, r);
+    b.onclick = () => {
+      try {
+        const v = { n: BigInt(h.n), d: BigInt(h.d), p: h.p };
+        if (error || done) { tokens = []; error = null; done = null; }
+        times(); push({ t: 'val', v });
+        closeSheet(); render(true);
+      } catch { toast('Запись повреждена'); }
+    };
+    list.append(b);
+  });
+  $('empty').hidden = history.length > 0;
+  $('wipe').hidden = !history.length;
+  armed = false; $('wipe').textContent = 'Очистить историю';
+}
+const openSheet = () => { drawHistory(); $('sheet').hidden = false; $('shut').focus({ preventScroll: true }); };
+const closeSheet = () => { $('sheet').hidden = true; };
+$('hist').onclick = openSheet;
+$('shut').onclick = closeSheet;
+$('sheet').onclick = e => { if (e.target === $('sheet')) closeSheet(); };
+$('wipe').onclick = () => {
+  if (!armed) { armed = true; $('wipe').textContent = 'Нажмите ещё раз, чтобы удалить'; return; }
+  history = []; store.set('history', history); drawHistory();
+};
+
+/* ── Темы ─────────────────────────────────────────── */
+const SKINS = { amber: 'Янтарь', ice: 'Лёд', paper: 'Бумага' };
+function wear(name) {
+  document.documentElement.dataset.skin = name;
+  readPaint(); sprites.clear();
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  main.set(main.text, main.color, false); sub.set(sub.text, sub.color, false);
+}
+const root = document.documentElement;
+const light = root.dataset.theme === 'light' || (root.dataset.theme !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
+let skin = store.get('skin', light ? 'paper' : 'amber');
+if (!SKINS[skin]) skin = 'amber';
+$('theme').onclick = () => {
+  const names = Object.keys(SKINS);
+  skin = names[(names.indexOf(skin) + 1) % names.length];
+  store.set('skin', skin);
+  wear(skin); toast('Тема: ' + SKINS[skin]);
+};
+
+wear(skin);
+render(true);
+window.dotcalc = { act };
+})();
+
+</script>
+
+</body></html>
